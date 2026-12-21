@@ -1,15 +1,15 @@
 package dev.didier.course.cloud.springboot._2springdi.app.models;
 
+import dev.didier.course.cloud.springboot._2springdi.app.config.qualifiers.ItemCatalog;
+import dev.didier.course.cloud.springboot._2springdi.app.config.qualifiers.ItemCatalogType;
 import java.util.List;
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 /**
- * Componente de Spring que depende de Customer y de la lista de supermercado definida en AppConfig
- * (@Qualifier elige entre los dos beans List<Item>: techItems y groceryItems).
- * Spring ve los parámetros del constructor y le pasa los beans que ya tiene creados
- * (inyección de dependencias por constructor; no hace falta @Autowired).
+ * Componente de Spring que depende de Customer y de un catálogo de ítems.
+ * El catálogo se elige con nuestro calificador @ItemCatalog y el enum ItemCatalogType:
+ * OFFICE, GROCERY o SCHOOL_SUPPLIES (el del JSON). Cambiar de catálogo = cambiar el valor del enum.
  * Es inmutable: los ítems iniciales se guardan en una lista que no se puede modificar.
  */
 @Component
@@ -21,7 +21,7 @@ public class Invoice {
 
     public Invoice(Customer customer,
                    @Value("${invoice.description}") String description,
-                   @Qualifier("groceryItems") List<Item> items) {
+                   @ItemCatalog(ItemCatalogType.SCHOOL_SUPPLIES) List<Item> items) {
         this.customer = customer;
         this.description = description;
         this.items = List.copyOf(items);

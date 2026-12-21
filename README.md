@@ -48,10 +48,11 @@ e inyecta beans.
 ```
 src/main/java/dev/didier/course/cloud/springboot/_2springdi/app/
 ├── Application.java
-├── config/AppConfig.java              # @Bean List<Item>: techItems (3) y groceryItems (8)
+├── config/AppConfig.java              # @Bean List<Item>: officeItems (3), groceryItems (8) y schoolSuppliesItems (10, desde JSON)
+├── config/qualifiers/                 # calificador propio @ItemCatalog + enum ItemCatalogType
 ├── models/
 │   ├── Customer.java                  # @Component; nombre y apellido desde application.properties
-│   ├── Invoice.java                   # @Component; recibe Customer, la descripción y groceryItems
+│   ├── Invoice.java                   # @Component; recibe Customer, la descripción y @ItemCatalog(SCHOOL_SUPPLIES)
 │   └── Item.java                      # objeto inmutable: name, price, quantity, createdAt, updatedAt, total
 ├── dto/                               # records: CustomerDto, InvoiceDto, ItemDto
 ├── mappers/InvoiceMapper.java         # modelos <-> DTO
@@ -66,7 +67,7 @@ Cadena de inyección (todo por constructor, sin `@Autowired`):
 
 ```
 Customer ─┐
-AppConfig.groceryItems ─┼─► Invoice ─► InvoiceServiceImpl ─► InvoiceController ─► cliente (InvoiceDto nuevo)
+AppConfig.schoolSuppliesItems ─┼─► Invoice ─► InvoiceServiceImpl ─► InvoiceController ─► cliente (InvoiceDto nuevo)
 invoice.description ────┘                ▲
                           InvoiceMapper ─┘
 ```
@@ -101,8 +102,15 @@ Los datos inválidos devuelven 400 con el error de cada campo; un id inexistente
   sitio, `InvoiceServiceImpl`, con `ConcurrentHashMap` (seguro entre hilos), `AtomicLong` (ids únicos)
   e `Item` inmutable (actualizar crea una copia que conserva `createdAt` y fija `updatedAt`). Un test
   lanza 200 altas desde 16 hilos y comprueba que no se repite ningún id ni se pierde ningún ítem.
-- **`@Qualifier` en vez de `@Primary`:** hay dos beans `List<Item>`. `Invoice` elige
-  `@Qualifier("groceryItems")` en el punto de inyección, porque las listas no son intercambiables y
+- **Bean desde un recurso JSON:** `schoolSuppliesItems` lee `src/main/resources/data/school-supplies.json`
+  (10 útiles escolares). Spring inyecta en el método `@Bean` el archivo (`@Value("classpath:...")` como
+  `Resource`), el `JsonMapper` de Jackson 3 y el `InvoiceMapper`. Los ids se asignan por orden.
+- **Calificador personalizado `@ItemCatalog`:** hay tres beans `List<Item>`. Cada `@Bean` se marca con
+  `@ItemCatalog(ItemCatalogType.OFFICE | GROCERY | SCHOOL_SUPPLIES)`, e `Invoice` elige con
+  `@ItemCatalog(ItemCatalogType.SCHOOL_SUPPLIES)`. La anotación está meta-anotada con `@Qualifier`, así
+  que Spring compara también el valor del enum. A diferencia de `@Qualifier("texto")`, un valor mal
+  escrito no compila, y renombrar el método `@Bean` no rompe nada.
+- **Por qué un calificador y no `@Primary`:** la elección se hace en el punto de inyección, porque las listas no son intercambiables y
   así la elección es explícita y local. `@Primary` queda para cuando hay una implementación por
   defecto global y otras son casos especiales.
 
@@ -115,8 +123,9 @@ Los datos inválidos devuelven 400 con el error de cada campo; un id inexistente
 | Test | Qué comprueba |
 |---|---|
 | `ApplicationTests` | El contexto de Spring arranca |
+| `ItemCatalogTests` | Cada valor del enum inyecta su catálogo (3, 8 y 10 ítems) |
 | `SingletonScopeTests` | Los beans son singleton y cada llamada al service devuelve una copia distinta |
-| `InvoiceServiceTests` | Se inyectan los 8 ítems de supermercado, la actualización es inmutable, y las altas concurrentes son seguras |
+| `InvoiceServiceTests` | Se inyectan los 10 útiles escolares del JSON, la actualización es inmutable, y las altas concurrentes son seguras |
 
 ---
 
@@ -283,3 +292,7 @@ Con persistencia, PostgreSQL debe estar accesible. La conexión se configura con
 12. **Ítems de factura** inmutables, con CRUD seguro entre hilos, validación, y errores 400 y 404.
 13. **Dos listas `@Bean`** (`techItems`, `groceryItems`); la factura usa los 8 productos de
     supermercado mediante `@Qualifier`.
+14. **Útiles escolares desde JSON:** `data/school-supplies.json` con 10 ítems, leído por el bean
+    `schoolSuppliesItems`. La factura lo usa mediante `@Qualifier`.
+15. **Calificador propio `@ItemCatalog`** con el enum `ItemCatalogType` (`OFFICE`, `GROCERY`,
+    `SCHOOL_SUPPLIES`). Reemplaza a `@Qualifier("...")`, y `techItems` pasa a llamarse `officeItems`.

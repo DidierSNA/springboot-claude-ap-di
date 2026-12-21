@@ -1,0 +1,12 @@
+[
+  { "name": "Cuaderno universitario 100 hojas", "price": 2.50, "quantity": 4 },
+  { "name": "Lápiz grafito HB", "price": 0.45, "quantity": 6 },
+  { "name": "Bolígrafo azul", "price": 0.60, "quantity": 5 },
+  { "name": "Borrador blanco", "price": 0.35, "quantity": 2 },
+  { "name": "Sacapuntas metálico", "price": 0.80, "quantity": 1 },
+  { "name": "Regla 30 cm", "price": 1.20, "quantity": 1 },
+  { "name": "Caja de colores x12", "price": 4.90, "quantity": 1 },
+  { "name": "Pegamento en barra 21 g", "price": 1.75, "quantity": 2 },
+  { "name": "Tijeras escolares punta roma", "price": 2.30, "quantity": 1 },
+  { "name": "Mochila escolar", "price": 24.99, "quantity": 1 }
+]

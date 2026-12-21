@@ -26,10 +26,11 @@ class InvoiceServiceTests {
     private Invoice invoice;
 
     @Test
-    void groceryItemsAreInjectedIntoTheInvoice() {
+    void schoolSuppliesFromJsonAreInjectedIntoTheInvoice() {
         List<Item> items = invoice.getItems();
-        assertThat(items).hasSize(8);
-        assertThat(items).extracting(Item::getName).contains("Leche entera 1 L", "Detergente líquido 3 L");
+        assertThat(items).hasSize(10);
+        assertThat(items).extracting(Item::getId).containsExactly(1L, 2L, 3L, 4L, 5L, 6L, 7L, 8L, 9L, 10L);
+        assertThat(items).extracting(Item::getName).contains("Cuaderno universitario 100 hojas", "Mochila escolar");
         assertThat(items).allSatisfy(item -> assertThat(item.getCreatedAt()).isNotNull());
     }
 

@@ -28,9 +28,13 @@ in memory. The user wants replies in Spanish.
 Base package: `dev.didier.course.cloud.springboot._2springdi.app`
 (`2-spring-di` normalized: lowercase, no hyphens, `_` prefix because it starts with a digit).
 
-- `config/AppConfig`: two `@Bean List<Item>` beans, `techItems` (3) and `groceryItems` (8).
+- `config/AppConfig`: three `@Bean List<Item>` beans: `officeItems` (3), `groceryItems` (8) and
+  `schoolSuppliesItems` (10, read from `src/main/resources/data/school-supplies.json` with Jackson 3 `JsonMapper`).
+  Each one is marked with the custom qualifier `@ItemCatalog(ItemCatalogType.X)`.
+- `config/qualifiers/ItemCatalog` (annotation meta-annotated with `@Qualifier`) and `ItemCatalogType`
+  (`OFFICE`, `GROCERY`, `SCHOOL_SUPPLIES`).
 - `models/Customer`, `models/Invoice`: `@Component` singletons. `Invoice` receives `Customer`,
-  `${invoice.description}` and `@Qualifier("groceryItems") List<Item>` by constructor.
+  `${invoice.description}` and `@ItemCatalog(ItemCatalogType.SCHOOL_SUPPLIES) List<Item>` by constructor.
 - `models/Item`: immutable plain object (not a bean). `update(...)` returns a copy that keeps
   `createdAt` and sets `updatedAt`.
 - `services/InvoiceService` + `services/impl/InvoiceServiceImpl`: the only shared mutable state
@@ -43,9 +47,11 @@ Base package: `dev.didier.course.cloud.springboot._2springdi.app`
 - Constructor injection only (final fields, no `@Autowired`).
 - Singleton beans must stay stateless or immutable. Never expose a bean from a controller: return a
   new DTO `record`. If shared state is unavoidable, keep it in the service and make it thread-safe.
-- When several beans share a type, choose one with `@Qualifier` at the injection point. Use `@Primary`
-  only for a true app-wide default.
+- When several beans share a type, choose one at the injection point. For item catalogs, use the
+  custom qualifier `@ItemCatalog(ItemCatalogType.X)` (add a new enum value for a new catalog), not
+  `@Qualifier("name")`. Use `@Primary` only for a true app-wide default.
 - DTOs exclude `password`, `createdAt` and `updatedAt` (the timestamps live only in the model).
+- Spring Boot 4 uses Jackson 3: import from `tools.jackson.*`, not `com.fasterxml.jackson.*`.
 - Write non-ASCII characters in `application.properties` as `\uXXXX` escapes (for example
   `S\u00e1nchez`): Spring Boot reads that file as ISO-8859-1.
 - Keep `README.md` (in Spanish) up to date when the project changes.
