@@ -1,0 +1,102 @@
+############################################
+# Secretos y variables de entorno
+############################################
+.env
+.env.*
+!.env.example
+*.env
+*.pem
+*.key
+*.p12
+*.jks
+*.keystore
+*.truststore
+credentials.json
+secrets.properties
+# Configuración local con credenciales reales (versiona solo application.properties)
+application-local.properties
+application-secret*.properties
+src/main/resources/application-local.properties
+
+############################################
+# Claude Code
+############################################
+# Ajustes personales/locales (permisos, rutas propias)
+.claude/settings.local.json
+# Resultados de las pruebas del skill (ejecuciones, benchmarks, visor)
+.claude/skills/*-workspace/
+.claude/skills/**/evals/results/
+CLAUDE.local.md
+
+############################################
+# Maven / Spring Boot (base de Spring Initializr)
+############################################
+HELP.md
+target/
+.mvn/wrapper/maven-wrapper.jar
+!**/src/main/**/target/
+!**/src/test/**/target/
+build/
+!**/src/main/**/build/
+!**/src/test/**/build/
+pom.xml.tag
+pom.xml.releaseBackup
+pom.xml.versionsBackup
+pom.xml.next
+release.properties
+dependency-reduced-pom.xml
+
+############################################
+# Logs, datos locales y temporales
+############################################
+*.log
+logs/
+*.tmp
+*.bak
+*.swp
+*~
+# Bases de datos locales (H2, volúmenes de Docker)
+*.db
+*.mv.db
+*.trace.db
+data/
+.docker-data/
+# Frontend (por si se usa la CLI de Tailwind)
+node_modules/
+
+############################################
+# IDEs
+############################################
+### STS / Eclipse ###
+.apt_generated
+.classpath
+.factorypath
+.project
+.settings
+.springBeans
+.sts4-cache
+
+### IntelliJ IDEA ###
+.idea
+*.iws
+*.iml
+*.ipr
+out/
+
+### NetBeans ###
+/nbproject/private/
+/nbbuild/
+/dist/
+/nbdist/
+/.nb-gradle/
+
+### VS Code ###
+.vscode/
+
+############################################
+# Sistema operativo
+############################################
+.DS_Store
+._*
+Thumbs.db
+desktop.ini
