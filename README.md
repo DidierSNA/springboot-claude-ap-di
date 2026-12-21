@@ -4,8 +4,12 @@ Workspace del curso de Spring con el skill de Claude Code **`spring-boot-best-pr
 El skill genera proyectos Spring Boot con una estructura en capas y convenciones fijas, y añade
 o modifica entities, DTOs, mappers, repositories, services y controllers siguiendo esas mismas reglas.
 
-> Estado: el skill está creado y el script de generación se probó (genera y compila).
-> Todavía no se han ejecutado los casos de prueba de `evals/` con y sin el skill.
+Además contiene el **proyecto de práctica de inyección de dependencias** generado con ese skill: una
+API de facturas con `Customer`, `Invoice` e `Item`, que muestra la inyección por constructor, los
+beans singleton, `@Bean` con `@Qualifier`, y cómo mantener seguro el estado compartido.
+
+> Estado: el proyecto compila, arranca y sus 6 tests pasan. Los casos de prueba del skill
+> (`evals/`) todavía no se han ejecutado con y sin el skill.
 
 ---
 
@@ -16,6 +20,8 @@ o modifica entities, DTOs, mappers, repositories, services y controllers siguien
 ├── CLAUDE.md                                  # registro del skill y reglas de activación
 ├── README.md                                  # este archivo
 ├── .gitignore                                 # secretos, builds, IDEs y resultados de pruebas fuera de Git
+├── pom.xml, mvnw, mvnw.cmd, .mvn/             # proyecto Maven generado con Spring Initializr
+├── src/                                       # código del proyecto (ver "Proyecto de inyección de dependencias")
 └── .claude/skills/spring-boot-best-practices/
     ├── SKILL.md                               # instrucciones principales del skill
     ├── scripts/
@@ -29,6 +35,88 @@ o modifica entities, DTOs, mappers, repositories, services y controllers siguien
         ├── api-clientes-postgres/
         └── monolito-blog-thymeleaf/
 ```
+
+---
+
+## Proyecto de inyección de dependencias
+
+API REST sin base de datos (los datos viven en memoria) que sirve para practicar cómo Spring crea
+e inyecta beans.
+
+### Estructura
+
+```
+src/main/java/dev/didier/course/cloud/springboot/_2springdi/app/
+├── Application.java
+├── config/AppConfig.java              # @Bean List<Item>: techItems (3) y groceryItems (8)
+├── models/
+│   ├── Customer.java                  # @Component; nombre y apellido desde application.properties
+│   ├── Invoice.java                   # @Component; recibe Customer, la descripción y groceryItems
+│   └── Item.java                      # objeto inmutable: name, price, quantity, createdAt, updatedAt, total
+├── dto/                               # records: CustomerDto, InvoiceDto, ItemDto
+├── mappers/InvoiceMapper.java         # modelos <-> DTO
+├── services/InvoiceService.java       # contrato del que depende el controller
+├── services/impl/InvoiceServiceImpl.java
+├── controllers/InvoiceController.java
+├── exceptions/                        # ResourceNotFoundException + GlobalExceptionHandler (ProblemDetail)
+└── repositories/                      # vacío hasta que se añada persistencia
+```
+
+Cadena de inyección (todo por constructor, sin `@Autowired`):
+
+```
+Customer ─┐
+AppConfig.groceryItems ─┼─► Invoice ─► InvoiceServiceImpl ─► InvoiceController ─► cliente (InvoiceDto nuevo)
+invoice.description ────┘                ▲
+                          InvoiceMapper ─┘
+```
+
+### Endpoints
+
+| Método | Ruta | Descripción |
+|---|---|---|
+| `GET` | `/api/invoices` | Factura con cliente, ítems y total |
+| `GET` | `/api/invoices/items/{id}` | Un ítem |
+| `POST` | `/api/invoices/items` | Crea un ítem (201) |
+| `PUT` | `/api/invoices/items/{id}` | Actualiza un ítem (200) |
+| `DELETE` | `/api/invoices/items/{id}` | Borra un ítem (204) |
+
+Body de `POST`/`PUT`:
+
+```json
+{ "name": "Yogur natural x4", "price": 2.40, "quantity": 2 }
+```
+
+Los datos inválidos devuelven 400 con el error de cada campo; un id inexistente devuelve 404.
+`createdAt` y `updatedAt` se guardan en el modelo, pero no salen en la API, por la regla de los DTOs.
+
+### Conceptos que muestra
+
+- **Singleton por defecto:** existe una sola instancia de cada bean (`Customer`, `Invoice`, el
+  service y el controller), compartida por todas las peticiones. Cada petición corre en su propio hilo
+  de Tomcat. `SingletonScopeTests` lo comprueba.
+- **Beans sin estado y DTOs inmutables:** el controller nunca recibe los beans. El service devuelve un
+  `record` nuevo en cada llamada, así que nadie puede modificar el estado compartido desde fuera.
+- **Estado compartido seguro:** crear y actualizar ítems necesita estado. Ese estado está en un solo
+  sitio, `InvoiceServiceImpl`, con `ConcurrentHashMap` (seguro entre hilos), `AtomicLong` (ids únicos)
+  e `Item` inmutable (actualizar crea una copia que conserva `createdAt` y fija `updatedAt`). Un test
+  lanza 200 altas desde 16 hilos y comprueba que no se repite ningún id ni se pierde ningún ítem.
+- **`@Qualifier` en vez de `@Primary`:** hay dos beans `List<Item>`. `Invoice` elige
+  `@Qualifier("groceryItems")` en el punto de inyección, porque las listas no son intercambiables y
+  así la elección es explícita y local. `@Primary` queda para cuando hay una implementación por
+  defecto global y otras son casos especiales.
+
+### Tests
+
+```bash
+./mvnw test
+```
+
+| Test | Qué comprueba |
+|---|---|
+| `ApplicationTests` | El contexto de Spring arranca |
+| `SingletonScopeTests` | Los beans son singleton y cada llamada al service devuelve una copia distinta |
+| `InvoiceServiceTests` | Se inyectan los 8 ítems de supermercado, la actualización es inmutable, y las altas concurrentes son seguras |
 
 ---
 
@@ -159,6 +247,7 @@ comprobar que Java 21 está disponible. Después descarga el proyecto, lo extrae
 ./mvnw -DskipTests spring-boot:run
 ```
 
+- Factura: http://localhost:8080/api/invoices
 - Swagger UI: http://localhost:8080/swagger-ui.html
 - Health: http://localhost:8080/actuator/health
 
@@ -186,3 +275,11 @@ Con persistencia, PostgreSQL debe estar accesible. La conexión se configura con
 8. **`.gitignore`** con secretos (`.env`, claves, `application-local.properties`), ajustes locales de
    Claude Code, resultados de pruebas del skill, Maven/`target/`, IDEs, logs y archivos del sistema.
    Incluye las reglas del `.gitignore` de Spring Initializr, porque el script no sobrescribe este archivo.
+9. **Proyecto base** generado con el skill en este workspace: Spring Boot 4.2.1 y Java 21, sin persistencia.
+10. **`Customer` e `Invoice`** como `@Component`, con `Customer` inyectado en `Invoice` por constructor
+    y valores desde `application.properties`. Sustituyen al ejemplo `Product`.
+11. **`InvoiceService`** (interfaz + impl), DTOs `record` e `InvoiceMapper`, para que el controller no
+    dependa de los beans.
+12. **Ítems de factura** inmutables, con CRUD seguro entre hilos, validación, y errores 400 y 404.
+13. **Dos listas `@Bean`** (`techItems`, `groceryItems`); la factura usa los 8 productos de
+    supermercado mediante `@Qualifier`.

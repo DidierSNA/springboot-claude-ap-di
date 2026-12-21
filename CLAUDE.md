@@ -1,5 +1,9 @@
 # CLAUDE.md
 
+Practice project for a Spring course on dependency injection: an invoice REST API (Spring Boot 4.2.1,
+Java 21, Maven Wrapper) generated with the `spring-boot-best-practices` skill. No database: data lives
+in memory. The user wants replies in Spanish.
+
 ## Available skills
 
 - `spring-boot-best-practices` (`.claude/skills/spring-boot-best-practices/`): scaffolds Spring Boot
@@ -12,3 +16,36 @@
   monolith, or to create, add or modify an entity, DTO, mapper, repository, service or controller.
 - Persistence (Spring Data JPA, Hibernate, PostgreSQL) and Thymeleaf are added only on request.
 - Run locally with `./mvnw -DskipTests spring-boot:run`.
+
+## Commands
+
+- Run: `./mvnw -DskipTests spring-boot:run` (API at `http://localhost:8080/api/invoices`, Swagger UI at `/swagger-ui.html`)
+- Test: `./mvnw test`
+- Compile only: `./mvnw -q -DskipTests compile`
+
+## Project layout
+
+Base package: `dev.didier.course.cloud.springboot._2springdi.app`
+(`2-spring-di` normalized: lowercase, no hyphens, `_` prefix because it starts with a digit).
+
+- `config/AppConfig`: two `@Bean List<Item>` beans, `techItems` (3) and `groceryItems` (8).
+- `models/Customer`, `models/Invoice`: `@Component` singletons. `Invoice` receives `Customer`,
+  `${invoice.description}` and `@Qualifier("groceryItems") List<Item>` by constructor.
+- `models/Item`: immutable plain object (not a bean). `update(...)` returns a copy that keeps
+  `createdAt` and sets `updatedAt`.
+- `services/InvoiceService` + `services/impl/InvoiceServiceImpl`: the only shared mutable state
+  (`ConcurrentHashMap` + `AtomicLong`), seeded from `Invoice.getItems()`.
+- `mappers/InvoiceMapper`, `dto/*Dto` records, `controllers/InvoiceController`,
+  `exceptions/` (`ProblemDetail` for 400 and 404).
+
+## Conventions for this project
+
+- Constructor injection only (final fields, no `@Autowired`).
+- Singleton beans must stay stateless or immutable. Never expose a bean from a controller: return a
+  new DTO `record`. If shared state is unavoidable, keep it in the service and make it thread-safe.
+- When several beans share a type, choose one with `@Qualifier` at the injection point. Use `@Primary`
+  only for a true app-wide default.
+- DTOs exclude `password`, `createdAt` and `updatedAt` (the timestamps live only in the model).
+- Write non-ASCII characters in `application.properties` as `\uXXXX` escapes (for example
+  `S\u00e1nchez`): Spring Boot reads that file as ISO-8859-1.
+- Keep `README.md` (in Spanish) up to date when the project changes.
