@@ -2,12 +2,13 @@ package dev.didier.course.cloud.springboot._2springdi.app.models;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import dev.didier.course.cloud.springboot._2springdi.app.dto.InvoiceDto;
+import dev.didier.course.cloud.springboot._2springdi.app.services.InvoiceService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.ApplicationContext;
 
-/** Demuestra que Customer e Invoice son singletons: siempre la misma instancia. */
 @SpringBootTest
 class SingletonScopeTests {
 
@@ -15,12 +16,23 @@ class SingletonScopeTests {
     private ApplicationContext context;
 
     @Test
-    void customerIsTheSameInstanceEverywhere() {
-        Customer first = context.getBean(Customer.class);
-        Customer second = context.getBean(Customer.class);
+    void beansAreSingletons() {
+        Customer customer = context.getBean(Customer.class);
         Invoice invoice = context.getBean(Invoice.class);
 
-        assertThat(first).isSameAs(second);
-        assertThat(invoice.getCustomer()).isSameAs(first);
+        assertThat(context.getBean(Customer.class)).isSameAs(customer);
+        assertThat(invoice.getCustomer()).isSameAs(customer);
+        assertThat(context.getBean(InvoiceService.class)).isSameAs(context.getBean(InvoiceService.class));
+    }
+
+    @Test
+    void serviceIsSingletonButEachCallGetsItsOwnImmutableCopy() {
+        InvoiceService service = context.getBean(InvoiceService.class);
+
+        InvoiceDto first = service.getInvoice();
+        InvoiceDto second = service.getInvoice();
+
+        assertThat(first).isEqualTo(second);   // mismos datos
+        assertThat(first).isNotSameAs(second); // pero objetos distintos
     }
 }
