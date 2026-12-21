@@ -51,7 +51,7 @@ src/main/java/dev/didier/course/cloud/springboot/_2springdi/app/
 ├── config/AppConfig.java              # @Bean List<Item>: officeItems (3), groceryItems (8) y schoolSuppliesItems (10, desde JSON)
 ├── config/qualifiers/                 # calificador propio @ItemCatalog + enum ItemCatalogType
 ├── models/
-│   ├── Customer.java                  # @Component; nombre y apellido desde application.properties
+│   ├── Customer.java                  # @Component; nombre y apellido desde invoice.properties
 │   ├── Invoice.java                   # @Component; recibe Customer, la descripción y @ItemCatalog(SCHOOL_SUPPLIES)
 │   └── Item.java                      # objeto inmutable: name, price, quantity, createdAt, updatedAt, total
 ├── dto/                               # records: CustomerDto, InvoiceDto, ItemDto
@@ -296,3 +296,7 @@ Con persistencia, PostgreSQL debe estar accesible. La conexión se configura con
     `schoolSuppliesItems`. La factura lo usa mediante `@Qualifier`.
 15. **Calificador propio `@ItemCatalog`** con el enum `ItemCatalogType` (`OFFICE`, `GROCERY`,
     `SCHOOL_SUPPLIES`). Reemplaza a `@Qualifier("...")`, y `techItems` pasa a llamarse `officeItems`.
+16. **Textos con tildes en UTF-8:** `customer.*` e `invoice.description` pasan a `invoice.properties`,
+    importado con `spring.config.import=classpath:invoice.properties[encoding=UTF-8]`.
+    `application.properties` se lee siempre como ISO-8859-1, y la pista `[encoding=...]` de Spring
+    Boot 4 permite escribir tildes sin códigos `\uXXXX`.

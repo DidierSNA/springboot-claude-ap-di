@@ -52,6 +52,8 @@ Base package: `dev.didier.course.cloud.springboot._2springdi.app`
   `@Qualifier("name")`. Use `@Primary` only for a true app-wide default.
 - DTOs exclude `password`, `createdAt` and `updatedAt` (the timestamps live only in the model).
 - Spring Boot 4 uses Jackson 3: import from `tools.jackson.*`, not `com.fasterxml.jackson.*`.
-- Write non-ASCII characters in `application.properties` as `\uXXXX` escapes (for example
-  `S\u00e1nchez`): Spring Boot reads that file as ISO-8859-1.
+- Spring Boot reads `application.properties` as ISO-8859-1 and it can't change its own encoding. Put
+  texts with accents in `src/main/resources/invoice.properties`, imported as UTF-8 with
+  `spring.config.import=classpath:invoice.properties[encoding=UTF-8]` (a Spring Boot 4 file hint).
+  Don't use `\uXXXX` escapes.
 - Keep `README.md` (in Spanish) up to date when the project changes.
