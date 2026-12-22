@@ -6,9 +6,11 @@ o modifica entities, DTOs, mappers, repositories, services y controllers siguien
 
 Además contiene el **proyecto de práctica de inyección de dependencias** generado con ese skill: una
 API de facturas con `Customer`, `Invoice` e `Item`, que muestra la inyección por constructor, los
-beans singleton, `@Bean` con `@Qualifier`, y cómo mantener seguro el estado compartido.
+beans singleton, `@Bean` con calificadores propios y cómo mantener seguro el estado compartido.
+También incluye un interceptor que mide el tiempo de respuesta, distintos tipos de respuesta JSON y
+el manejo de errores con `@RestControllerAdvice`.
 
-> Estado: el proyecto compila, arranca y sus 6 tests pasan. Los casos de prueba del skill
+> Estado: el proyecto compila, arranca y sus 18 tests pasan. Los casos de prueba del skill
 > (`evals/`) todavía no se han ejecutado con y sin el skill.
 
 ---
@@ -40,117 +42,187 @@ beans singleton, `@Bean` con `@Qualifier`, y cómo mantener seguro el estado com
 
 ## Proyecto de inyección de dependencias
 
-API REST sin base de datos (los datos viven en memoria) que sirve para practicar cómo Spring crea
-e inyecta beans.
+API REST sin base de datos (los datos viven en memoria) para practicar cómo Spring crea e inyecta
+beans, y cómo funcionan los interceptores y el manejo de errores de Spring MVC.
 
 ### Estructura
 
 ```
 src/main/java/dev/didier/course/cloud/springboot/_2springdi/app/
 ├── Application.java
-├── config/AppConfig.java              # @Bean List<Item>: officeItems (3), groceryItems (8) y schoolSuppliesItems (10, desde JSON)
-├── config/qualifiers/                 # calificador propio @ItemCatalog + enum ItemCatalogType
-├── config/WebConfig.java              # registra los interceptores de Spring MVC sobre /api/**
-├── interceptors/ResponseTimeInterceptor.java  # mide cuánto tarda cada petición en responder
-├── interceptors/ResponseTimeBodyAdvice.java   # añade "responseTimeMs" al JSON de cada respuesta
+├── config/
+│   ├── AppConfig.java                 # @Bean List<Item>: officeItems (3), groceryItems (8), schoolSuppliesItems (10, desde JSON)
+│   ├── WebConfig.java                 # registra el interceptor sobre /api/** (excepto /api/res/text)
+│   └── qualifiers/                    # calificador propio @ItemCatalog + enum ItemCatalogType
 ├── models/
 │   ├── Customer.java                  # @Component; nombre y apellido desde invoice.properties
 │   ├── Invoice.java                   # @Component; recibe Customer, la descripción y @ItemCatalog(SCHOOL_SUPPLIES)
 │   └── Item.java                      # objeto inmutable: name, price, quantity, createdAt, updatedAt, total
-├── dto/                               # records: CustomerDto, InvoiceDto, ItemDto, MessageDto, CitiesDto, WeatherDto
+├── dto/                               # records (ver "DTOs")
 ├── mappers/InvoiceMapper.java         # modelos <-> DTO
-├── services/InvoiceService.java       # contrato del que depende el controller
-├── services/impl/InvoiceServiceImpl.java
-├── services/WeatherService.java       # contrato de ResController
-├── services/impl/WeatherServiceImpl.java  # 5 ciudades de ejemplo en memoria, sin estado mutable
-├── controllers/InvoiceController.java
-├── controllers/ApiFailController.java # un GET simple que devuelve un texto en JSON
-├── controllers/ResController.java     # tres GET, todos con JSON: un texto, una lista y un objeto
-├── exceptions/                        # ResourceNotFoundException + GlobalExceptionHandler (ProblemDetail)
+├── services/
+│   ├── InvoiceService.java            # contrato de InvoiceController
+│   ├── WeatherService.java            # contrato de ResController
+│   └── impl/
+│       ├── InvoiceServiceImpl.java    # único estado compartido mutable (ConcurrentHashMap + AtomicLong)
+│       └── WeatherServiceImpl.java    # 5 ciudades de ejemplo, inmutables
+├── controllers/
+│   ├── InvoiceController.java         # CRUD de ítems de la factura
+│   ├── ResController.java             # tres GET, todos con un objeto JSON
+│   ├── ApiFailController.java         # divide dividend / divisor (con divisor=0 falla a propósito)
+│   └── AdviceController.java          # @RestControllerAdvice: ArithmeticException (500) y tipo inválido (400) -> ErrorDto
+├── interceptors/
+│   ├── ResponseTimeInterceptor.java   # mide cada petición y la registra en el log
+│   └── ResponseTimeBodyAdvice.java    # añade "responseTimeMs" al JSON de la respuesta
+├── exceptions/                        # ResourceNotFoundException + GlobalExceptionHandler (ProblemDetail 404 y 400)
 └── repositories/                      # vacío hasta que se añada persistencia
+
+src/main/resources/
+├── application.properties             # puerto, springdoc, actuator, umbral del interceptor
+├── invoice.properties                 # textos con tildes (UTF-8): cliente y descripción de la factura
+└── data/school-supplies.json          # 10 útiles escolares
 ```
 
 Cadena de inyección (todo por constructor, sin `@Autowired`):
 
 ```
-Customer ─┐
+Customer ──────────────────────┐
 AppConfig.schoolSuppliesItems ─┼─► Invoice ─► InvoiceServiceImpl ─► InvoiceController ─► cliente (InvoiceDto nuevo)
-invoice.description ────┘                ▲
-                          InvoiceMapper ─┘
+invoice.description ───────────┘                ▲
+                                 InvoiceMapper ─┘
 ```
 
 ### Endpoints
 
-| Método | Ruta | Descripción |
+**Facturas** (`InvoiceController`)
+
+| Método | Ruta | Respuesta |
 |---|---|---|
 | `GET` | `/api/invoices` | Factura con cliente, ítems y total |
-| `GET` | `/api/invoices/items/{id}` | Un ítem |
-| `POST` | `/api/invoices/items` | Crea un ítem (201) |
+| `GET` | `/api/invoices/items/{id}` | Un ítem (404 si no existe) |
+| `POST` | `/api/invoices/items` | Crea un ítem (201 + `Location`) |
 | `PUT` | `/api/invoices/items/{id}` | Actualiza un ítem (200) |
-| `DELETE` | `/api/invoices/items/{id}` | Borra un ítem (204) |
-| `GET` | `/api/fail` | JSON con un texto: `{"message":"Respuesta desde ApiFailController"}` |
-| `GET` | `/api/res/text` | JSON con un texto: `{"message":"Hola mundo"}` |
-| `GET` | `/api/res/list` | JSON con una lista: `{"cities":["Bogotá", ...]}` |
-| `GET` | `/api/res/weather?city=Madrid` | JSON con un objeto: tiempo y temperatura de una ciudad (Bogotá por defecto, 404 si no existe) |
+| `DELETE` | `/api/invoices/items/{id}` | Borra un ítem (204, sin cuerpo) |
 
-Body de `POST`/`PUT`:
+Body de `POST`/`PUT`: `{ "name": "Yogur natural x4", "price": 2.40, "quantity": 2 }`. Los datos
+inválidos devuelven 400 con el error de cada campo. `createdAt` y `updatedAt` se guardan en el modelo,
+pero no salen en la API, por la regla de los DTOs.
 
-```json
-{ "name": "Yogur natural x4", "price": 2.40, "quantity": 2 }
-```
+**Tipos de respuesta** (`ResController`)
 
-Los datos inválidos devuelven 400 con el error de cada campo; un id inexistente devuelve 404.
-`createdAt` y `updatedAt` se guardan en el modelo, pero no salen en la API, por la regla de los DTOs.
+| Método | Ruta | Respuesta |
+|---|---|---|
+| `GET` | `/api/res/text` | `{"message":"Hola mundo"}` (excluida del interceptor: sin `responseTimeMs`) |
+| `GET` | `/api/res/list` | `{"cities":["Bogotá","Medellín","Ciudad de México","Madrid","Buenos Aires"]}` |
+| `GET` | `/api/res/weather?city=Madrid` | Tiempo, temperatura, humedad y hora local de la ciudad (Bogotá por defecto, 404 si no existe) |
+
+**Errores** (`ApiFailController`)
+
+| Petición | HTTP | Respuesta |
+|---|---|---|
+| `GET /api/fail?dividend=10&divisor=2` | 200 | `{"dividend":10,"divisor":2,"result":5}` |
+| `GET /api/fail?dividend=10&divisor=0` | 500 | `ErrorDto`: "No se puede dividir entre cero" |
+| `GET /api/fail?dividend=10&divisor=2x` | 400 | `ErrorDto`: "El parámetro 'divisor' debe ser de tipo int, pero se recibió '2x'" |
+| `GET /api/fail?dividend=10` | 400 | Error por defecto de Spring Boot (falta `divisor`; aún no se captura) |
+
+Todas las respuestas JSON con cuerpo de objeto llevan además `responseTimeMs` (ver "Interceptor").
+
+### DTOs
+
+Todos son `record` inmutables:
+
+| DTO | Uso |
+|---|---|
+| `CustomerDto`, `InvoiceDto`, `ItemDto` | Factura; `ItemDto` es request y response, con validación |
+| `MessageDto` | Un texto envuelto en un objeto: `{"message": ...}` |
+| `CitiesDto` | Una lista envuelta en un objeto: `{"cities": [...]}` (copia inmutable) |
+| `WeatherDto` | Ciudad, condición, temperatura, humedad y hora local |
+| `DivisionDto` | `dividend`, `divisor` y `result` |
+| `ErrorDto` | Los atributos de `ProblemDetail` (`type`, `title`, `status`, `detail`, `instance`) más `date` |
 
 ### Conceptos que muestra
 
-- **Singleton por defecto:** existe una sola instancia de cada bean (`Customer`, `Invoice`, el
-  service y el controller), compartida por todas las peticiones. Cada petición corre en su propio hilo
-  de Tomcat. `SingletonScopeTests` lo comprueba.
-- **Beans sin estado y DTOs inmutables:** el controller nunca recibe los beans. El service devuelve un
-  `record` nuevo en cada llamada, así que nadie puede modificar el estado compartido desde fuera.
+#### Inyección de dependencias y beans
+
+- **Singleton por defecto:** existe una sola instancia de cada bean (`Customer`, `Invoice`, services,
+  controllers, el interceptor), compartida por todas las peticiones. Cada petición corre en su propio
+  hilo de Tomcat. `SingletonScopeTests` lo comprueba.
+- **Beans sin estado y DTOs inmutables:** el controller nunca devuelve los beans. El service devuelve
+  un `record` nuevo en cada llamada, así que nadie puede modificar el estado compartido desde fuera.
 - **Estado compartido seguro:** crear y actualizar ítems necesita estado. Ese estado está en un solo
   sitio, `InvoiceServiceImpl`, con `ConcurrentHashMap` (seguro entre hilos), `AtomicLong` (ids únicos)
   e `Item` inmutable (actualizar crea una copia que conserva `createdAt` y fija `updatedAt`). Un test
   lanza 200 altas desde 16 hilos y comprueba que no se repite ningún id ni se pierde ningún ítem.
-- **Bean desde un recurso JSON:** `schoolSuppliesItems` lee `src/main/resources/data/school-supplies.json`
-  (10 útiles escolares). Spring inyecta en el método `@Bean` el archivo (`@Value("classpath:...")` como
-  `Resource`), el `JsonMapper` de Jackson 3 y el `InvoiceMapper`. Los ids se asignan por orden.
+- **Bean desde un recurso JSON:** `schoolSuppliesItems` lee `data/school-supplies.json`. Spring inyecta
+  en el método `@Bean` el archivo (`@Value("classpath:...")` como `Resource`), el `JsonMapper` de
+  Jackson 3 y el `InvoiceMapper`.
 - **Calificador personalizado `@ItemCatalog`:** hay tres beans `List<Item>`. Cada `@Bean` se marca con
   `@ItemCatalog(ItemCatalogType.OFFICE | GROCERY | SCHOOL_SUPPLIES)`, e `Invoice` elige con
   `@ItemCatalog(ItemCatalogType.SCHOOL_SUPPLIES)`. La anotación está meta-anotada con `@Qualifier`, así
   que Spring compara también el valor del enum. A diferencia de `@Qualifier("texto")`, un valor mal
   escrito no compila, y renombrar el método `@Bean` no rompe nada.
-- **Por qué un calificador y no `@Primary`:** la elección se hace en el punto de inyección, porque las listas no son intercambiables y
-  así la elección es explícita y local. `@Primary` queda para cuando hay una implementación por
-  defecto global y otras son casos especiales.
+- **Por qué un calificador y no `@Primary`:** las listas no son intercambiables, así que la elección se
+  hace en el punto de inyección, explícita y local. `@Primary` queda para cuando hay una implementación
+  por defecto global y las demás son casos especiales.
+- **Textos con tildes:** `application.properties` se lee siempre como ISO-8859-1. Los textos con tildes
+  van en `invoice.properties`, importado con `spring.config.import=classpath:invoice.properties[encoding=UTF-8]`.
 
-- **Interceptor de tiempo de respuesta:** `ResponseTimeInterceptor` implementa `HandlerInterceptor`.
-  `preHandle` guarda el instante de inicio y `afterCompletion` (que se ejecuta también si hubo un
-  error) registra en el log el método, la ruta, el estado, los milisegundos y el método del controller:
-  `GET /api/invoices -> 200 en 13 ms [InvoiceController#show]`. Si se supera
-  `app.response-time.threshold-ms` (500 por defecto, en `application.properties`), se registra como
-  `WARN Petición lenta`. El interceptor es un singleton compartido por todos los hilos, así que el
-  inicio no se guarda en un campo, sino en un atributo de la propia petición. `WebConfig`
-  (`WebMvcConfigurer`) lo registra sobre `/api/**` con `addPathPatterns` y excluye `/api/res/text`
-  con `excludePathPatterns`, así que esa ruta no se mide ni lleva `responseTimeMs`. Swagger UI y
-  actuator quedan fuera porque no están bajo `/api`.
-- **Tiempo de respuesta dentro del JSON:** `ResponseTimeBodyAdvice` (`ResponseBodyAdvice`) añade
-  `"responseTimeMs"` a cada respuesta de la API, también a los errores 400 y 404 (`ProblemDetail`):
-  `{"id":1,"name":"Cuaderno universitario 100 hojas","price":2.50,"quantity":4,"responseTimeMs":1}`.
-  El interceptor no puede hacerlo, porque cuando se ejecutan `postHandle` y `afterCompletion` el JSON
-  ya se envió; el advice actúa justo antes de escribirlo y lee el mismo atributo de inicio. Los DTOs
-  no cambian: el campo se añade al convertir el DTO a JSON. Las respuestas sin cuerpo (`DELETE` 204)
-  no lo llevan. El tiempo se calcula **una sola vez** por petición (`ResponseTimeInterceptor.elapsedMs`)
-  y se guarda en la petición: el advice lo fija justo antes de escribir el JSON, y el log de
-  `afterCompletion` reutiliza ese mismo valor, así que el JSON y el log muestran exactamente el mismo
-  número. Si la respuesta no tiene cuerpo, el tiempo se calcula en `afterCompletion`.
-- **Siempre un objeto JSON en `ResController`:** el texto va envuelto en `MessageDto`
-  (`{"message":"Hola mundo"}`) y la lista en `CitiesDto` (`{"cities":[...]}`); el tiempo y la
-  temperatura ya son un objeto (`WeatherDto`). Devolver siempre un objeto da a la API una forma
-  uniforme y permite añadir campos sin romper a los clientes; por eso `list` y `weather` llevan `responseTimeMs`, y `text` no lo lleva porque está excluida del interceptor.
-  Un `String` suelto saldría como texto plano y una `List` suelta como array, y a ninguno de los dos se
-  le puede añadir un campo.
+#### Interceptor de tiempo de respuesta
+
+- **`ResponseTimeInterceptor`** (`HandlerInterceptor`): `preHandle` guarda el instante de inicio y
+  `afterCompletion` registra en el log el método, la ruta, el estado, los milisegundos y el método del
+  controller: `GET /api/invoices -> 200 en 13 ms [InvoiceController#show]`. Por encima de
+  `app.response-time.threshold-ms` (500 por defecto) sale como `WARN Petición lenta`.
+- **Sin estado en el singleton:** el interceptor lo comparten todos los hilos, así que el inicio no se
+  guarda en un campo (otra petición lo pisaría), sino en un atributo de la propia petición.
+- **Rutas:** `WebConfig` (`WebMvcConfigurer`) lo registra con `addPathPatterns("/api/**")` y
+  `excludePathPatterns("/api/res/text")`. Swagger UI y actuator quedan fuera porque no están bajo `/api`.
+- **`responseTimeMs` en el JSON:** el interceptor no puede escribir en el cuerpo, porque cuando se
+  ejecutan `postHandle` y `afterCompletion` el JSON ya se envió. Lo hace `ResponseTimeBodyAdvice`
+  (`ResponseBodyAdvice`) justo antes de escribirlo: convierte el DTO a JSON y le añade el campo, sin
+  modificar los `record`. Solo se aplica a objetos JSON: las respuestas sin cuerpo (`DELETE` 204) y las
+  rutas excluidas no lo llevan.
+- **El mismo número en el JSON y en el log:** la duración se calcula una sola vez por petición
+  (`ResponseTimeInterceptor.elapsedMs`) y se guarda en la petición; el advice la escribe en el JSON y
+  `afterCompletion` reutiliza ese valor. Mide hasta justo antes de escribir el cuerpo.
+- **Excepciones que nadie captura:** en `afterCompletion` el estado todavía es 200, porque el 500 lo pone
+  después el contenedor. Si el parámetro `ex` no es nulo, el interceptor registra `ERROR ... -> 500 ...
+  por <Excepción>: <mensaje>`.
+
+#### Respuestas JSON
+
+- Los endpoints devuelven **siempre un objeto JSON**: el texto va envuelto en `MessageDto` y la lista en
+  `CitiesDto`. Así la API tiene una forma uniforme y se le pueden añadir campos (como `responseTimeMs`)
+  sin romper a los clientes. Un `String` suelto saldría como texto plano y una `List` suelta como array,
+  y a ninguno de los dos se le puede añadir un campo.
+
+#### Manejo de errores
+
+- **Dos `@RestControllerAdvice`:**
+
+  | Clase | Captura | HTTP | Formato |
+  |---|---|---|---|
+  | `exceptions/GlobalExceptionHandler` | `ResourceNotFoundException` | 404 | `ProblemDetail` |
+  | `exceptions/GlobalExceptionHandler` | `MethodArgumentNotValidException` (`@Valid`) | 400 | `ProblemDetail` + `errors` por campo |
+  | `controllers/AdviceController` | `ArithmeticException` | 500 | `ErrorDto` con `date` |
+  | `controllers/AdviceController` | `MethodArgumentTypeMismatchException` | 400 | `ErrorDto` con `date` |
+
+- **`ApiFailController` no captura nada:** divide con `int` (con `double`, `10.0 / 0` da `Infinity` y no
+  falla). La excepción sube hasta Spring, que busca un `@ExceptionHandler` para ese tipo en los
+  advices. La causa real queda en el log y el cliente recibe un mensaje simple, sin traza.
+- **`ErrorDto` + `ResponseEntity`:** un `record` no lleva el estado HTTP, así que se fija con
+  `ResponseEntity.status(...)`; si no, saldría 200. `instance` es la ruta que falló y `date` la hora
+  local del servidor. Los dos métodos de `AdviceController` comparten un método privado `error(...)`.
+- **400 o 500:** un dato mal enviado por el cliente (`divisor=2x`) es 400; un fallo del servidor
+  (división por cero) es 500.
+- **`MethodArgumentTypeMismatchException` frente a `NumberFormatException`:** con `divisor=2x`, Java
+  lanza `NumberFormatException` (`For input string: "2x"`) al convertir el texto, y Spring la envuelve
+  en `MethodArgumentTypeMismatchException`, que añade el nombre del parámetro, el valor y el tipo
+  esperado, y ocurre antes de llamar al controller. Se captura la de Spring porque tiene el contexto
+  para el mensaje, cubre cualquier tipo (`LocalDate`, `UUID`, enums…) y no confunde un error del
+  cliente con un `Integer.parseInt` fallido en nuestro propio código (que sería un 500).
+- **Sin advice:** Spring Boot respondería con su JSON de error por defecto; con DevTools incluye la traza
+  completa.
 
 ### Tests
 
@@ -158,15 +230,18 @@ Los datos inválidos devuelven 400 con el error de cada campo; un id inexistente
 ./mvnw test
 ```
 
+18 tests:
+
 | Test | Qué comprueba |
 |---|---|
 | `ApplicationTests` | El contexto de Spring arranca |
 | `ItemCatalogTests` | Cada valor del enum inyecta su catálogo (3, 8 y 10 ítems) |
 | `SingletonScopeTests` | Los beans son singleton y cada llamada al service devuelve una copia distinta |
-| `ResponseTimeInterceptorTests` | Las peticiones a `/api/**` dejan en el log su duración (200 y 404), las que superan el umbral salen como `WARN`, el JSON de las respuestas 200, 400 y 404 lleva `responseTimeMs`, y ese valor es exactamente el del log |
-| `ApiFailControllerTests` | `/api/fail` responde con un objeto JSON con `message` y `responseTimeMs` |
-| `ResControllerTests` | Los tres endpoints de `/api/res` responden con un objeto JSON: `message` (sin `responseTimeMs`, porque está excluida del interceptor), `cities` (5 ciudades) y el tiempo de una ciudad (404 si no existe), estos dos con `responseTimeMs` |
 | `InvoiceServiceTests` | Se inyectan los 10 útiles escolares del JSON, la actualización es inmutable, y las altas concurrentes son seguras |
+| `ResponseTimeInterceptorTests` | El log registra la duración (200 y 404), las peticiones lentas salen como `WARN`, el JSON lleva `responseTimeMs` (200, 400 y 404) y ese valor es exactamente el del log |
+| `ResControllerTests` | `/text`, `/list` y `/weather` responden con un objeto JSON; `/text` sin `responseTimeMs`; ciudad desconocida, 404 |
+| `ApiFailControllerTests` | `10 / 3` da 3; sin `divisor`, 400; `divisor=2x` o `abc`, 400 con `ErrorDto`; `divisor=0`, 500 con `ErrorDto` (con `date`, sin traza) |
+
 
 ---
 
@@ -298,8 +373,21 @@ comprobar que Java 21 está disponible. Después descarga el proyecto, lo extrae
 ```
 
 - Factura: http://localhost:8080/api/invoices
+- Tipos de respuesta: http://localhost:8080/api/res/weather?city=Madrid
+- División: http://localhost:8080/api/fail?dividend=10&divisor=2
 - Swagger UI: http://localhost:8080/swagger-ui.html
 - Health: http://localhost:8080/actuator/health
+
+DevTools reinicia la app cuando cambian las clases compiladas (`target/classes`). Si el editor no
+compila al guardar, ejecuta `./mvnw -q -DskipTests compile` en otra terminal.
+
+**Puerto 8080 ocupado** (macOS/Linux):
+
+```bash
+lsof -nP -iTCP:8080 -sTCP:LISTEN               # qué proceso lo usa (columna PID)
+kill <PID>                                      # apagarlo (kill -9 <PID> solo si no responde)
+./mvnw -DskipTests spring-boot:run -Dspring-boot.run.arguments=--server.port=8081   # u otro puerto
+```
 
 Con persistencia, PostgreSQL debe estar accesible. La conexión se configura con las variables
 `DB_URL`, `DB_USERNAME` y `DB_PASSWORD`; si no están definidas, se usan los valores por defecto de
@@ -353,4 +441,16 @@ Con persistencia, PostgreSQL debe estar accesible. La conexión se configura con
 20. **`/api/res/text` excluida del interceptor** con `excludePathPatterns` en `WebConfig`; `list`,
     `weather` y las facturas se siguen midiendo.
 21. **`ApiFailController`** en `/api/fail` con un `GET` que devuelve un texto dentro de un objeto JSON
-    (`MessageDto`).
+    (`MessageDto`); en los puntos 22 y 25 pasa a ser una división.
+22. **`/api/fail` falla a propósito** con una división por cero sin capturar (500), y el interceptor
+    registra las excepciones no capturadas como `ERROR` con estado 500.
+23. **`AdviceController`** (`@RestControllerAdvice`) captura la `ArithmeticException` de `/api/fail` y
+    responde 500 con un mensaje simple (`ProblemDetail`, reemplazado por `ErrorDto` en el punto 24), sin traza.
+24. **`ErrorDto` con fecha:** `AdviceController` responde con un `record` con los atributos de
+    `ProblemDetail` más `date`, la fecha y hora del error.
+25. **`/api/fail` con parámetros:** `dividend` y `divisor` llegan con `@RequestParam` y la respuesta es
+    `DivisionDto` (`dividend`, `divisor`, `result`).
+26. **Tipo de dato inválido:** `AdviceController` captura `MethodArgumentTypeMismatchException`
+    (`divisor=2x`, `abc`) y responde 400 con `ErrorDto`.
+27. **README y `CLAUDE.md` reorganizados:** endpoints por controller, tabla de DTOs, conceptos por tema
+    (inyección, interceptor, respuestas JSON, errores) y cómo liberar el puerto 8080.

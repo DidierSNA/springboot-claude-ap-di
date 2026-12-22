@@ -70,6 +70,14 @@ public class ResponseTimeInterceptor implements HandlerInterceptor {
                 ? method.getBeanType().getSimpleName() + "#" + method.getMethod().getName()
                 : "-";
 
+        // Excepción no capturada: aquí el estado aún es 200, porque el 500 lo pone después el contenedor.
+        if (ex != null) {
+            log.error("{} {} -> 500 en {} ms [{}] por {}: {}",
+                    request.getMethod(), request.getRequestURI(), elapsedMs, endpoint,
+                    ex.getClass().getSimpleName(), ex.getMessage());
+            return;
+        }
+
         if (elapsedMs > thresholdMs) {
             log.warn("Petición lenta: {} {} -> {} en {} ms (umbral {} ms) [{}]",
                     request.getMethod(), request.getRequestURI(), response.getStatus(),
