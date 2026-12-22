@@ -50,15 +50,22 @@ src/main/java/dev/didier/course/cloud/springboot/_2springdi/app/
 ├── Application.java
 ├── config/AppConfig.java              # @Bean List<Item>: officeItems (3), groceryItems (8) y schoolSuppliesItems (10, desde JSON)
 ├── config/qualifiers/                 # calificador propio @ItemCatalog + enum ItemCatalogType
+├── config/WebConfig.java              # registra los interceptores de Spring MVC sobre /api/**
+├── interceptors/ResponseTimeInterceptor.java  # mide cuánto tarda cada petición en responder
+├── interceptors/ResponseTimeBodyAdvice.java   # añade "responseTimeMs" al JSON de cada respuesta
 ├── models/
 │   ├── Customer.java                  # @Component; nombre y apellido desde invoice.properties
 │   ├── Invoice.java                   # @Component; recibe Customer, la descripción y @ItemCatalog(SCHOOL_SUPPLIES)
 │   └── Item.java                      # objeto inmutable: name, price, quantity, createdAt, updatedAt, total
-├── dto/                               # records: CustomerDto, InvoiceDto, ItemDto
+├── dto/                               # records: CustomerDto, InvoiceDto, ItemDto, MessageDto, CitiesDto, WeatherDto
 ├── mappers/InvoiceMapper.java         # modelos <-> DTO
 ├── services/InvoiceService.java       # contrato del que depende el controller
 ├── services/impl/InvoiceServiceImpl.java
+├── services/WeatherService.java       # contrato de ResController
+├── services/impl/WeatherServiceImpl.java  # 5 ciudades de ejemplo en memoria, sin estado mutable
 ├── controllers/InvoiceController.java
+├── controllers/ApiFailController.java # un GET simple que devuelve un texto en JSON
+├── controllers/ResController.java     # tres GET, todos con JSON: un texto, una lista y un objeto
 ├── exceptions/                        # ResourceNotFoundException + GlobalExceptionHandler (ProblemDetail)
 └── repositories/                      # vacío hasta que se añada persistencia
 ```
@@ -81,6 +88,10 @@ invoice.description ────┘                ▲
 | `POST` | `/api/invoices/items` | Crea un ítem (201) |
 | `PUT` | `/api/invoices/items/{id}` | Actualiza un ítem (200) |
 | `DELETE` | `/api/invoices/items/{id}` | Borra un ítem (204) |
+| `GET` | `/api/fail` | JSON con un texto: `{"message":"Respuesta desde ApiFailController"}` |
+| `GET` | `/api/res/text` | JSON con un texto: `{"message":"Hola mundo"}` |
+| `GET` | `/api/res/list` | JSON con una lista: `{"cities":["Bogotá", ...]}` |
+| `GET` | `/api/res/weather?city=Madrid` | JSON con un objeto: tiempo y temperatura de una ciudad (Bogotá por defecto, 404 si no existe) |
 
 Body de `POST`/`PUT`:
 
@@ -114,6 +125,33 @@ Los datos inválidos devuelven 400 con el error de cada campo; un id inexistente
   así la elección es explícita y local. `@Primary` queda para cuando hay una implementación por
   defecto global y otras son casos especiales.
 
+- **Interceptor de tiempo de respuesta:** `ResponseTimeInterceptor` implementa `HandlerInterceptor`.
+  `preHandle` guarda el instante de inicio y `afterCompletion` (que se ejecuta también si hubo un
+  error) registra en el log el método, la ruta, el estado, los milisegundos y el método del controller:
+  `GET /api/invoices -> 200 en 13 ms [InvoiceController#show]`. Si se supera
+  `app.response-time.threshold-ms` (500 por defecto, en `application.properties`), se registra como
+  `WARN Petición lenta`. El interceptor es un singleton compartido por todos los hilos, así que el
+  inicio no se guarda en un campo, sino en un atributo de la propia petición. `WebConfig`
+  (`WebMvcConfigurer`) lo registra sobre `/api/**` con `addPathPatterns` y excluye `/api/res/text`
+  con `excludePathPatterns`, así que esa ruta no se mide ni lleva `responseTimeMs`. Swagger UI y
+  actuator quedan fuera porque no están bajo `/api`.
+- **Tiempo de respuesta dentro del JSON:** `ResponseTimeBodyAdvice` (`ResponseBodyAdvice`) añade
+  `"responseTimeMs"` a cada respuesta de la API, también a los errores 400 y 404 (`ProblemDetail`):
+  `{"id":1,"name":"Cuaderno universitario 100 hojas","price":2.50,"quantity":4,"responseTimeMs":1}`.
+  El interceptor no puede hacerlo, porque cuando se ejecutan `postHandle` y `afterCompletion` el JSON
+  ya se envió; el advice actúa justo antes de escribirlo y lee el mismo atributo de inicio. Los DTOs
+  no cambian: el campo se añade al convertir el DTO a JSON. Las respuestas sin cuerpo (`DELETE` 204)
+  no lo llevan. El tiempo se calcula **una sola vez** por petición (`ResponseTimeInterceptor.elapsedMs`)
+  y se guarda en la petición: el advice lo fija justo antes de escribir el JSON, y el log de
+  `afterCompletion` reutiliza ese mismo valor, así que el JSON y el log muestran exactamente el mismo
+  número. Si la respuesta no tiene cuerpo, el tiempo se calcula en `afterCompletion`.
+- **Siempre un objeto JSON en `ResController`:** el texto va envuelto en `MessageDto`
+  (`{"message":"Hola mundo"}`) y la lista en `CitiesDto` (`{"cities":[...]}`); el tiempo y la
+  temperatura ya son un objeto (`WeatherDto`). Devolver siempre un objeto da a la API una forma
+  uniforme y permite añadir campos sin romper a los clientes; por eso `list` y `weather` llevan `responseTimeMs`, y `text` no lo lleva porque está excluida del interceptor.
+  Un `String` suelto saldría como texto plano y una `List` suelta como array, y a ninguno de los dos se
+  le puede añadir un campo.
+
 ### Tests
 
 ```bash
@@ -125,6 +163,9 @@ Los datos inválidos devuelven 400 con el error de cada campo; un id inexistente
 | `ApplicationTests` | El contexto de Spring arranca |
 | `ItemCatalogTests` | Cada valor del enum inyecta su catálogo (3, 8 y 10 ítems) |
 | `SingletonScopeTests` | Los beans son singleton y cada llamada al service devuelve una copia distinta |
+| `ResponseTimeInterceptorTests` | Las peticiones a `/api/**` dejan en el log su duración (200 y 404), las que superan el umbral salen como `WARN`, el JSON de las respuestas 200, 400 y 404 lleva `responseTimeMs`, y ese valor es exactamente el del log |
+| `ApiFailControllerTests` | `/api/fail` responde con un objeto JSON con `message` y `responseTimeMs` |
+| `ResControllerTests` | Los tres endpoints de `/api/res` responden con un objeto JSON: `message` (sin `responseTimeMs`, porque está excluida del interceptor), `cities` (5 ciudades) y el tiempo de una ciudad (404 si no existe), estos dos con `responseTimeMs` |
 | `InvoiceServiceTests` | Se inyectan los 10 útiles escolares del JSON, la actualización es inmutable, y las altas concurrentes son seguras |
 
 ---
@@ -300,3 +341,16 @@ Con persistencia, PostgreSQL debe estar accesible. La conexión se configura con
     importado con `spring.config.import=classpath:invoice.properties[encoding=UTF-8]`.
     `application.properties` se lee siempre como ISO-8859-1, y la pista `[encoding=...]` de Spring
     Boot 4 permite escribir tildes sin códigos `\uXXXX`.
+17. **Interceptor de tiempo de respuesta:** `ResponseTimeInterceptor`, registrado en `WebConfig` sobre
+    `/api/**`, registra cuánto tarda cada petición y avisa con `WARN` por encima de
+    `app.response-time.threshold-ms`.
+18. **Tiempo de respuesta en el JSON:** `ResponseTimeBodyAdvice` añade `responseTimeMs` al cuerpo de
+    cada respuesta de la API, también a los errores, sin modificar los DTOs. La duración se calcula una
+    sola vez y la comparten el JSON y el log, así que muestran el mismo número.
+19. **`ResController`** en `/api/res` con tres `GET` que responden siempre con un objeto JSON: un texto
+    (`MessageDto`), una lista (`CitiesDto`) y el tiempo y la temperatura de una ciudad (`WeatherDto`),
+    a través de `WeatherService`.
+20. **`/api/res/text` excluida del interceptor** con `excludePathPatterns` en `WebConfig`; `list`,
+    `weather` y las facturas se siguen midiendo.
+21. **`ApiFailController`** en `/api/fail` con un `GET` que devuelve un texto dentro de un objeto JSON
+    (`MessageDto`).
